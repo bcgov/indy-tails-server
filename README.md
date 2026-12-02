@@ -57,7 +57,7 @@ processing may have resulted in decreases in proof generation times.
 
 [Install Docker](https://docs.docker.com/get-docker/).
 
-The application and test images run on Python 3.15.
+The application and test images use the Python 3.15.2 slim image.
 
 From the docker directory in this repo, run `./manage start`.
 
