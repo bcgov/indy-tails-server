@@ -5,8 +5,10 @@ import io
 import json
 import os
 from random import randrange
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock, patch
 
 import aiofiles
 import aiohttp
@@ -17,6 +19,8 @@ from anoncreds import CredentialDefinition, RevocationRegistryDefinition, Schema
 from indy_vdr.request import Request
 from rich import print as rprint
 from rich.panel import Panel
+
+from tails_server.web import get_file, get_file_by_hash
 
 ISSUER: dict[str, str] = {
     "seed": "00000000000000000000000000000000",
@@ -186,7 +190,44 @@ async def publish_revoc_reg(pool: indy_vdr.Pool, tag):
     return (await pool.submit_request(sign_request(req, ISSUER["seed"])))["txn"]["data"]
 
 
+async def test_download_handlers_return_response():
+    log_event("Testing download handlers return a response...", panel=True)
+    contents = b"test tails file"
+
+    with TemporaryDirectory() as storage_path:
+        for handler, match_key in (
+            (get_file, "revocation_reg_id"),
+            (get_file_by_hash, "tails_hash"),
+        ):
+            file_name = "tails-file"
+            with open(os.path.join(storage_path, file_name), "wb") as tails_file:
+                tails_file.write(contents)
+
+            response = Mock()
+            response.prepare = AsyncMock()
+            response.write = AsyncMock()
+            response.write_eof = AsyncMock()
+            request = SimpleNamespace(
+                match_info={match_key: file_name},
+                app={"settings": {"storage_path": storage_path}},
+            )
+
+            with patch("tails_server.web.web.StreamResponse", return_value=response):
+                result = await handler(request)
+
+            assert result is response
+            assert (
+                b"".join(call.args[0] for call in response.write.await_args_list)
+                == contents
+            )
+            response.write_eof.assert_awaited_once_with()
+
+    log_event("Passed")
+
+
 async def run_tests(genesis_url, tails_server_url):
+    await test_download_handlers_return_response()
+
     async with aiohttp.ClientSession() as session:
         log_event("Setting up indy environment...")
         log_event("Downloading genesis transactions...")

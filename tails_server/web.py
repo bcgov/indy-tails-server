@@ -50,6 +50,7 @@ async def get_file(request):
         raise web.HTTPNotFound()
 
     await response.write_eof()
+    return response
 
 
 @routes.get("/hash/{tails_hash}")
@@ -75,6 +76,7 @@ async def get_file_by_hash(request):
         raise web.HTTPNotFound()
 
     await response.write_eof()
+    return response
 
 
 @routes.put("/{revocation_reg_id}")
