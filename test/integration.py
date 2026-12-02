@@ -457,10 +457,13 @@ async def test_upload_already_exist(genesis_path, tails_server_url, revo_reg_def
 async def test_upload_bad_tails_file(genesis_path, tails_server_url, revo_reg_def):
     log_event("Testing bad tails file...", panel=True)
     async with aiohttp.ClientSession() as session:
-        with open(genesis_path, "rb") as genesis_file:
+        with (
+            open(genesis_path, "rb") as genesis_file,
+            io.BytesIO(b"bad bytes") as tails_file,
+        ):
             async with session.put(
                 f"{tails_server_url}/{revo_reg_def['id']}",
-                data={"genesis": genesis_file, "tails": b"bad bytes"},
+                data={"genesis": genesis_file, "tails": tails_file},
             ) as resp:
                 assert resp.status == 400
 

@@ -57,6 +57,8 @@ processing may have resulted in decreases in proof generation times.
 
 [Install Docker](https://docs.docker.com/get-docker/).
 
+The application and test images run on Python 3.15.
+
 From the docker directory in this repo, run `./manage start`.
 
 ### Ngrok
@@ -67,6 +69,8 @@ NGROK_AUTHTOKEN=<your token here>
 ```
 
 ## Running on Bare Metal
+
+Python 3.15 or later is required. Integration tests run on Python 3.15.
 
 Install the python package `tails-server` from this directory. This may be available on [PyPI](https://pypi.org/) some day.
 
