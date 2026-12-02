@@ -122,6 +122,10 @@ For downloading a file using the tails file hash, execute a `GET
 /hash/{tails-hash}`. If a file with that hash doesn't exist, the server will
 respond with response code `404`.
 
+Both download endpoints also accept `HEAD` requests. They return `200` if the
+file exists or `404` otherwise, without a response body. `HEAD` responses omit
+the `Content-Encoding` header; `GET` responses can still be compressed.
+
 ## Guarantees
 
 This software is designed to support scaling to as many machines or processes as necessary. As long as the filesystem (perhaps a network mount) being written to support POSIX file locks, you should be good.
