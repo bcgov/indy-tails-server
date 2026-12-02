@@ -13,23 +13,23 @@ classifiers = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-  "aiohttp==3.14.1",
+  "aiohttp==3.14.5",
   "base58~=2.1.1",
   # temporary to fix transitive dependency issues
   "multidict<7.0.0",
-  "yarl==1.22.0",
+  "yarl==1.25.1",
 
   # indy_vdr
   # Error loading library: indy_vdr specified version because it occurs when installing as pip3 install indy-vdr.
   "indy_vdr==0.4.2",
-  "pyyaml (>=6.0.2,<7.0.0)"
+  "pyyaml (>=6.0.4,<7.0.0)"
 ]
 
 [project.optional-dependencies]
 # pip install -e .[dev]
 dev = [
   "rich~=13.9.4",
-  "pynacl~=1.6.0",
+  "pynacl~=1.6.2",
   "aiofiles~=23.2.1",
 
   "anoncreds==0.2.3",
@@ -55,5 +55,5 @@ include-package-data = true
 tails-server = "tails_server.__init__:main"
 
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=84.2.1", "wheel"]
 build-backend = "setuptools.build_meta"
