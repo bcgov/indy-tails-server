@@ -32,24 +32,29 @@ async def get_file(request):
     revocation_reg_id = request.match_info["revocation_reg_id"]
     storage_path = request.app["settings"]["storage_path"]
 
+    is_head = request.method == "HEAD"
     response = web.StreamResponse()
-    response.enable_compression()
-    response.enable_chunked_encoding()
+    if not is_head:
+        # A compressed stream emits bytes at EOF, even without any writes.
+        response.enable_compression()
+        response.enable_chunked_encoding()
 
     # Stream the response since the file could be big.
     try:
         with open(os.path.join(storage_path, revocation_reg_id), "rb") as tails_file:
             await response.prepare(request)
-            while True:
-                chunk = tails_file.read(CHUNK_SIZE)
-                if not chunk:
-                    break
-                await response.write(chunk)
+            if not is_head:
+                while True:
+                    chunk = tails_file.read(CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    await response.write(chunk)
 
     except FileNotFoundError:
         raise web.HTTPNotFound()
 
     await response.write_eof()
+    return response
 
 
 @routes.get("/hash/{tails_hash}")
@@ -57,24 +62,28 @@ async def get_file_by_hash(request):
     tails_hash = request.match_info["tails_hash"]
     storage_path = request.app["settings"]["storage_path"]
 
+    is_head = request.method == "HEAD"
     response = web.StreamResponse()
-    response.enable_compression()
-    response.enable_chunked_encoding()
+    if not is_head:
+        response.enable_compression()
+        response.enable_chunked_encoding()
 
     # Stream the response since the file could be big.
     try:
         with open(os.path.join(storage_path, tails_hash), "rb") as tails_file:
             await response.prepare(request)
-            while True:
-                chunk = tails_file.read(CHUNK_SIZE)
-                if not chunk:
-                    break
-                await response.write(chunk)
+            if not is_head:
+                while True:
+                    chunk = tails_file.read(CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    await response.write(chunk)
 
     except FileNotFoundError:
         raise web.HTTPNotFound()
 
     await response.write_eof()
+    return response
 
 
 @routes.put("/{revocation_reg_id}")
