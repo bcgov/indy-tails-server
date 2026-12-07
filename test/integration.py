@@ -5,18 +5,24 @@ import io
 import json
 import os
 from random import randrange
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock, patch
 
 import aiofiles
 import aiohttp
 import base58
 import indy_vdr
 import nacl.signing
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from anoncreds import CredentialDefinition, RevocationRegistryDefinition, Schema
 from indy_vdr.request import Request
 from rich import print as rprint
 from rich.panel import Panel
+
+from tails_server.web import get_file, get_file_by_hash, routes
 
 ISSUER: dict[str, str] = {
     "seed": "00000000000000000000000000000000",
@@ -186,7 +192,126 @@ async def publish_revoc_reg(pool: indy_vdr.Pool, tag):
     return (await pool.submit_request(sign_request(req, ISSUER["seed"])))["txn"]["data"]
 
 
+async def test_download_handlers_return_response():
+    log_event("Testing download handlers return a response...", panel=True)
+    contents = b"test tails file"
+
+    with TemporaryDirectory() as storage_path:
+        for handler, match_key in (
+            (get_file, "revocation_reg_id"),
+            (get_file_by_hash, "tails_hash"),
+        ):
+            file_name = "tails-file"
+            with open(os.path.join(storage_path, file_name), "wb") as tails_file:
+                tails_file.write(contents)
+
+            response = Mock()
+            response.prepare = AsyncMock()
+            response.write = AsyncMock()
+            response.write_eof = AsyncMock()
+            request = SimpleNamespace(
+                method="GET",
+                match_info={match_key: file_name},
+                app={"settings": {"storage_path": storage_path}},
+            )
+
+            with patch("tails_server.web.web.StreamResponse", return_value=response):
+                result = await handler(request)
+
+            assert result is response
+            assert (
+                b"".join(call.args[0] for call in response.write.await_args_list)
+                == contents
+            )
+            response.write_eof.assert_awaited_once_with()
+
+    log_event("Passed")
+
+
+async def test_head_requests():
+    log_event("Testing HEAD requests on persistent connections...", panel=True)
+    contents = bytes(range(256)) * 40
+
+    with TemporaryDirectory() as storage_path:
+        for name, data in (("tails-file", contents), ("empty-file", b"")):
+            with open(os.path.join(storage_path, name), "wb") as tails_file:
+                tails_file.write(data)
+
+        app = web.Application()
+        app["settings"] = {"storage_path": storage_path}
+        app.add_routes(routes)
+
+        async with TestServer(app, host="127.0.0.1") as server:
+            for path, get_path, status, expected in (
+                ("/tails-file", "/tails-file", 200, contents),
+                ("/hash/tails-file", "/hash/tails-file", 200, contents),
+                ("/empty-file", "/empty-file", 200, b""),
+                ("/hash/empty-file", "/hash/empty-file", 200, b""),
+                ("/missing", "/tails-file", 404, contents),
+                ("/hash/missing", "/hash/tails-file", 404, contents),
+            ):
+                for encoding in ("identity", "gzip"):
+                    async with asyncio.timeout(10):
+                        reader, writer = await asyncio.open_connection(
+                            "127.0.0.1", server.port
+                        )
+                        try:
+                            # A HEAD body would corrupt the next response's status line.
+                            requests = (
+                                f"HEAD {path} HTTP/1.1\r\n"
+                                "Host: localhost\r\n"
+                                f"Accept-Encoding: {encoding}\r\n\r\n"
+                                f"GET {get_path} HTTP/1.1\r\n"
+                                "Host: localhost\r\n"
+                                "Accept-Encoding: identity\r\n"
+                                "Connection: close\r\n\r\n"
+                            )
+                            writer.write(requests.encode("ascii"))
+                            await writer.drain()
+
+                            head = await reader.readuntil(b"\r\n\r\n")
+                            assert head.startswith(f"HTTP/1.1 {status} ".encode()), (
+                                path,
+                                encoding,
+                                head,
+                            )
+                            assert b"\r\ncontent-encoding:" not in head.lower()
+                            get = await reader.readuntil(b"\r\n\r\n")
+                            assert get.startswith(b"HTTP/1.1 200 "), (
+                                path,
+                                encoding,
+                                get[:80],
+                            )
+                            body = bytearray()
+                            while True:
+                                size = int((await reader.readline()).strip(), 16)
+                                if not size:
+                                    assert await reader.readline() == b"\r\n"
+                                    break
+                                body.extend(await reader.readexactly(size))
+                                assert await reader.readexactly(2) == b"\r\n"
+                            assert body == expected
+                            assert await reader.read() == b""
+                        finally:
+                            writer.close()
+                            await writer.wait_closed()
+
+            async with aiohttp.ClientSession() as session:
+                for path in ("/tails-file", "/hash/tails-file"):
+                    async with session.get(
+                        server.make_url(path), headers={"Accept-Encoding": "gzip"}
+                    ) as response:
+                        assert response.status == 200
+                        assert response.headers.get("Content-Encoding") == "gzip"
+                        assert await response.read() == contents
+
+    log_event("Passed")
+
+
 async def run_tests(genesis_url, tails_server_url):
+    await test_download_handlers_return_response()
+    await test_head_requests()
+
     async with aiohttp.ClientSession() as session:
         log_event("Setting up indy environment...")
         log_event("Downloading genesis transactions...")
@@ -332,10 +457,13 @@ async def test_upload_already_exist(genesis_path, tails_server_url, revo_reg_def
 async def test_upload_bad_tails_file(genesis_path, tails_server_url, revo_reg_def):
     log_event("Testing bad tails file...", panel=True)
     async with aiohttp.ClientSession() as session:
-        with open(genesis_path, "rb") as genesis_file:
+        with (
+            open(genesis_path, "rb") as genesis_file,
+            io.BytesIO(b"bad bytes") as tails_file,
+        ):
             async with session.put(
                 f"{tails_server_url}/{revo_reg_def['id']}",
-                data={"genesis": genesis_file, "tails": b"bad bytes"},
+                data={"genesis": genesis_file, "tails": tails_file},
             ) as resp:
                 assert resp.status == 400
 

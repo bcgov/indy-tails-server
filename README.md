@@ -57,6 +57,8 @@ processing may have resulted in decreases in proof generation times.
 
 [Install Docker](https://docs.docker.com/get-docker/).
 
+The application and test images use the Python 3.15.2 slim image.
+
 From the docker directory in this repo, run `./manage start`.
 
 ### Ngrok
@@ -67,6 +69,8 @@ NGROK_AUTHTOKEN=<your token here>
 ```
 
 ## Running on Bare Metal
+
+Python 3.15 or later is required. Integration tests run on Python 3.15.
 
 Install the python package `tails-server` from this directory. This may be available on [PyPI](https://pypi.org/) some day.
 
@@ -121,6 +125,10 @@ doesn't exist, the server will respond with response code `404`.
 For downloading a file using the tails file hash, execute a `GET
 /hash/{tails-hash}`. If a file with that hash doesn't exist, the server will
 respond with response code `404`.
+
+Both download endpoints also accept `HEAD` requests. They return `200` if the
+file exists or `404` otherwise, without a response body. `HEAD` responses omit
+the `Content-Encoding` header; `GET` responses can still be compressed.
 
 ## Guarantees
 
